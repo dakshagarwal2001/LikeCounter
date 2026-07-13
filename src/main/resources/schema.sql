@@ -13,7 +13,8 @@ CREATE TABLE IF NOT EXISTS post_likes (
     id BIGSERIAL PRIMARY KEY,
     post_id TEXT NOT NULL REFERENCES posts(id),
     user_id TEXT NOT NULL REFERENCES users(id),
-    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    UNIQUE (post_id, user_id)
 );
 
 CREATE INDEX IF NOT EXISTS post_likes_post_id_idx ON post_likes(post_id);

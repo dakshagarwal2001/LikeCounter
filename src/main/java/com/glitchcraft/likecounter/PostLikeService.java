@@ -3,6 +3,7 @@ package com.glitchcraft.likecounter;
 import java.util.Optional;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class PostLikeService {
@@ -23,43 +24,42 @@ public class PostLikeService {
                 .optional();
     }
 
+    @Transactional
     public LikeResponse likePost(String postId, String userId) {
-        Integer existing = jdbcClient.sql("""
-                        SELECT COUNT(*)
-                        FROM post_likes
+        int rowsInserted = jdbcClient.sql("""
+                        INSERT INTO post_likes (post_id, user_id)
+                        VALUES (:postId, :userId)
+                        ON CONFLICT (post_id, user_id) DO NOTHING
+                        """)
+                .param("postId", postId)
+                .param("userId", userId)
+                .update();
+
+        if (rowsInserted > 0) {
+            jdbcClient.sql("UPDATE posts SET like_count = like_count + 1 WHERE id = :postId")
+                    .param("postId", postId)
+                    .update();
+        }
+
+        return new LikeResponse(postId, userId, rowsInserted > 0, false);
+    }
+
+    @Transactional
+    public LikeResponse unlikePost(String postId, String userId) {
+        int rowsDeleted = jdbcClient.sql("""
+                        DELETE FROM post_likes
                         WHERE post_id = :postId AND user_id = :userId
                         """)
                 .param("postId", postId)
                 .param("userId", userId)
-                .query(Integer.class)
-                .single();
+                .update();
 
-        if (existing > 0) {
-            return new LikeResponse(postId, userId, false, false);
+        if (rowsDeleted > 0) {
+            jdbcClient.sql("UPDATE posts SET like_count = GREATEST(like_count - 1, 0) WHERE id = :postId")
+                    .param("postId", postId)
+                    .update();
         }
 
-        jdbcClient.sql("INSERT INTO post_likes (post_id, user_id) VALUES (:postId, :userId)")
-                .param("postId", postId)
-                .param("userId", userId)
-                .update();
-
-        jdbcClient.sql("UPDATE posts SET like_count = like_count + 1 WHERE id = :postId")
-                .param("postId", postId)
-                .update();
-
-        return new LikeResponse(postId, userId, true, false);
-    }
-
-    public LikeResponse unlikePost(String postId, String userId) {
-        jdbcClient.sql("DELETE FROM post_likes WHERE post_id = :postId AND user_id = :userId")
-                .param("postId", postId)
-                .param("userId", userId)
-                .update();
-
-        jdbcClient.sql("UPDATE posts SET like_count = like_count - 1 WHERE id = :postId")
-                .param("postId", postId)
-                .update();
-
-        return new LikeResponse(postId, userId, false, true);
+        return new LikeResponse(postId, userId, false, rowsDeleted > 0);
     }
 }
